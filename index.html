@@ -6,7 +6,10 @@
 <meta name="apple-mobile-web-app-title" content="使用管理">
 <title>使用管理</title>
 <style>
-  body { font-family: -apple-system, "Hiragino Sans", sans-serif; background: #f4f6f8; margin: 0; padding: 24px 16px; color: #222; }
+  html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: #f4f6f8;
+               font-family: -apple-system, "Hiragino Sans", sans-serif; color: #222; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+  #choose { padding: 24px 16px; }
   h1 { font-size: 20px; text-align: center; }
   p { text-align: center; color: #555; font-size: 14px; }
   .btn { display: block; width: 100%; max-width: 420px; margin: 14px auto; padding: 20px; font-size: 18px;
@@ -21,23 +24,27 @@
   <button class="btn" onclick="pick('F001')">サンプル施設（F001）</button>
   <button class="btn" onclick="pick('F002')">テスト施設（F002）</button>
 </div>
+<iframe id="app" title="使用管理" style="display:none"></iframe>
 <script>
   var BASE = 'https://script.google.com/macros/s/AKfycbxIhIG0OnU4BfMHu_AG1MkZK_Tz1osZPlbIuteo7x3dNbF9nK1qfJyCqDViWwWxhXL0Fg/exec';
   var KEY = 'diaper_facility';
-  function go(fid) {
+  function openApp(fid) {
     var q = new URLSearchParams(location.search); // ?jan= 等はそのまま引き継ぐ
     if (fid) q.set('f', fid);
     var s = q.toString();
-    location.replace(BASE + (s ? '?' + s : ''));
+    var frame = document.getElementById('app');
+    frame.src = BASE + (s ? '?' + s : '');
+    frame.style.display = 'block';
+    document.getElementById('choose').style.display = 'none';
   }
   function pick(fid) {
     try { localStorage.setItem(KEY, fid); } catch (e) {}
-    go(fid);
+    openApp(fid);
   }
   var saved = '';
   try { saved = localStorage.getItem(KEY) || ''; } catch (e) {}
   if (saved && location.hash !== '#change') {
-    go(saved);
+    openApp(saved);
   } else {
     document.getElementById('choose').style.display = 'block';
   }
