@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>連続スキャン検証</title>
+<style>
+  body { margin:0; font-family:-apple-system,"Hiragino Sans",sans-serif; background:#f4f6f8; color:#222; }
+  header { padding:12px 16px; background:#2e7d5b; color:#fff; font-weight:bold; font-size:18px; }
+  #stage { position:relative; background:#000; aspect-ratio:4/3; }
+  video { width:100%; height:100%; object-fit:cover; display:block; }
+  #frame { position:absolute; inset:18% 18%; border:3px solid rgba(255,255,255,.9); border-radius:12px; pointer-events:none; }
+  #status { padding:10px 16px; font-size:14px; color:#444; }
+  .btn { display:block; width:calc(100% - 32px); margin:12px 16px; padding:16px; font-size:17px; font-weight:bold;
+         background:#2e7d5b; color:#fff; border:0; border-radius:12px; }
+  .btn.sub { background:#fff; color:#2e7d5b; border:2px solid #2e7d5b; }
+  #cart { padding:0 16px 24px; }
+  .row { display:flex; align-items:center; gap:10px; background:#fff; border-radius:10px; padding:12px; margin:8px 0; }
+  .row .name { flex:1; word-break:break-all; font-size:14px; }
+  .qty button { width:40px; height:40px; font-size:20px; border-radius:8px; border:1px solid #ccc; background:#fff; }
+  .qty span { display:inline-block; width:32px; text-align:center; font-size:18px; font-weight:bold; }
+  #log { padding:0 16px 32px; font-size:12px; color:#666; white-space:pre-wrap; word-break:break-all; }
+</style>
+</head>
+<body>
+<header>連続スキャン検証（棚QR想定）</header>
+<div id="stage">
+  <video id="video" playsinline muted></video>
+  <div id="frame"></div>
+</div>
+<div id="status">「スキャン開始」を押して、カメラを許可してください。</div>
+<button class="btn" id="startBtn">スキャン開始</button>
+<button class="btn sub" id="stopBtn" style="display:none">停止</button>
+<div id="cart"></div>
+<button class="btn sub" id="clearBtn">カゴを空にする</button>
+<div id="log"></div>
+<canvas id="canvas" style="display:none"></canvas>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+var video = document.getElementById('video');
+var canvas = document.getElementById('canvas');
+var ctx = canvas.getContext('2d', { willReadFrequently: true });
+var statusEl = document.getElementById('status');
+var logEl = document.getElementById('log');
+var stream = null, scanning = false, lastCode = '', lastTime = 0;
+var cart = {}; // code -> qty
+
+function log(msg) {
+  var t = new Date().toLocaleTimeString('ja-JP');
+  logEl.textContent = '[' + t + '] ' + msg + '\n' + logEl.textContent;
+}
+function beep() {
+  try {
+    var ac = beep.ac || (beep.ac = new (window.AudioContext || window.webkitAudioContext)());
+    var o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 1568; o.connect(g); g.connect(ac.destination);
+    g.gain.setValueAtTime(0.15, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.15);
+    o.start(); o.stop(ac.currentTime + 0.15);
+  } catch (e) {}
+  if (navigator.vibrate) navigator.vibrate(60);
+}
+function renderCart() {
+  var html = '';
+  var codes = Object.keys(cart);
+  if (!codes.length) html = '<p style="color:#888">カゴは空です。QRを枠の中にかざしてください。</p>';
+  codes.forEach(function (code) {
+    html += '<div class="row"><div class="name">' + code.replace(/</g,'&lt;') + '</div>' +
+      '<div class="qty"><button data-act="dec" data-code="' + encodeURIComponent(code) + '">−</button>' +
+      '<span>' + cart[code] + '</span>' +
+      '<button data-act="inc" data-code="' + encodeURIComponent(code) + '">＋</button></div></div>';
+  });
+  document.getElementById('cart').innerHTML = html;
+}
+document.getElementById('cart').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  var code = decodeURIComponent(b.dataset.code);
+  if (b.dataset.act === 'inc') cart[code]++;
+  if (b.dataset.act === 'dec') { cart[code]--; if (cart[code] <= 0) delete cart[code]; }
+  renderCart();
+});
+document.getElementById('clearBtn').onclick = function () { cart = {}; renderCart(); log('カゴを空にした'); };
+
+function onCode(code) {
+  var now = Date.now();
+  if (code === lastCode && now - lastTime < 2000) return; // 同じQRの連続読み防止
+  lastCode = code; lastTime = now;
+  cart[code] = (cart[code] || 0) + 1;
+  beep(); renderCart();
+  statusEl.textContent = '読み取り: ' + code + '（合計 ' + cart[code] + '）';
+  log('読取 ' + code);
+}
+function tick() {
+  if (!scanning) return;
+  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0);
+    var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    var res = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    if (res && res.data) onCode(res.data);
+  }
+  requestAnimationFrame(tick);
+}
+document.getElementById('startBtn').onclick = function () {
+  statusEl.textContent = 'カメラを起動しています…';
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+    .then(function (s) {
+      stream = s; video.srcObject = s; video.play();
+      scanning = true;
+      document.getElementById('startBtn').style.display = 'none';
+      document.getElementById('stopBtn').style.display = 'block';
+      statusEl.textContent = 'QRを枠の中にかざしてください。続けて読めます。';
+      log('カメラ起動OK ' + s.getVideoTracks()[0].label);
+      tick();
+    })
+    .catch(function (err) {
+      statusEl.textContent = 'カメラ起動に失敗: ' + err.name + ' ' + err.message;
+      log('カメラ失敗 ' + err.name + ': ' + err.message);
+    });
+};
+document.getElementById('stopBtn').onclick = function () {
+  scanning = false;
+  if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+  document.getElementById('startBtn').style.display = 'block';
+  document.getElementById('stopBtn').style.display = 'none';
+  statusEl.textContent = '停止しました。';
+};
+renderCart();
+log('ページ読み込み完了 secureContext=' + window.isSecureContext);
+</script>
+</body>
+</html>
