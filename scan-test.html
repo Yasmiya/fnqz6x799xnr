@@ -42,7 +42,8 @@ var canvas = document.getElementById('canvas');
 var ctx = canvas.getContext('2d', { willReadFrequently: true });
 var statusEl = document.getElementById('status');
 var logEl = document.getElementById('log');
-var stream = null, scanning = false, lastCode = '', lastTime = 0;
+var stream = null, scanning = false;
+var lastSeen = {}; // code -> 最後に視界にあった時刻
 var cart = {}; // code -> qty
 
 function log(msg) {
@@ -83,8 +84,10 @@ document.getElementById('clearBtn').onclick = function () { cart = {}; renderCar
 
 function onCode(code) {
   var now = Date.now();
-  if (code === lastCode && now - lastTime < 2000) return; // 同じQRの連続読み防止
-  lastCode = code; lastTime = now;
+  var seen = lastSeen[code] || 0;
+  lastSeen[code] = now;
+  // かざしっぱなしでは1回だけ。1秒以上視界から外れて再び現れたら次を数える
+  if (now - seen < 1000) return;
   cart[code] = (cart[code] || 0) + 1;
   beep(); renderCart();
   statusEl.textContent = '読み取り: ' + code + '（合計 ' + cart[code] + '）';
