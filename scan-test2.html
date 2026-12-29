@@ -142,8 +142,11 @@ function onCode(code) {
 function tick() {
   if (!scanning) return;
   if (video.readyState === video.HAVE_ENOUGH_DATA) {
-    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-    ctx.drawImage(video, 0, 0);
+    // 枠の内側（中央60%）だけを読み取り対象にする。隣のラベル誤読防止
+    var vw = video.videoWidth, vh = video.videoHeight;
+    var cw = Math.floor(vw * 0.6), ch = Math.floor(vh * 0.6);
+    canvas.width = cw; canvas.height = ch;
+    ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, cw, ch);
     var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
     var res = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
     if (res && res.data) onCode(res.data);
