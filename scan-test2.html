@@ -132,7 +132,7 @@ function onCode(code) {
   var now = Date.now();
   var seen = lastSeen[code] || 0;
   lastSeen[code] = now;
-  if (now - seen < 1000) return;
+  if (now - seen < 2500) return;
   cart[code] = (cart[code] || 0) + 1;
   beep(); renderCart();
   var name = NAMES[code] || code;
