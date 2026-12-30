@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <!-- qr v1 棚QRスキャン入口（写真版とは別入口。記録・在庫・履歴は同じスプレッドシート共用） -->
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-title" content="QR記録">
 <title>QR記録（テスト）</title>
 <style>
@@ -31,10 +31,15 @@
   .qty button { width:36px; height:36px; font-size:20px; border-radius:8px; border:1px solid #ccc; background:#fff; }
   .qty span { display:inline-block; width:32px; text-align:center; font-size:18px; font-weight:bold; }
   .small { font-size:13px; color:#666; }
+* { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  #loading { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; z-index:50; }
+  #loading .box { background:#fff; border-radius:16px; padding:28px 36px; text-align:center; font-size:17px; font-weight:700; }
+  #loading .spin { width:40px; height:40px; margin:0 auto 14px; border:5px solid #cfe3d8; border-top-color:#2e7d5b; border-radius:50%; animation:spin 0.8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
 </style>
 </head>
 <body>
-<header><span>QR記録</span><button id="voiceBtn">音声: ON</button></header>
+<header><span>QR記録</span><span><button id="voiceBtn">音声: ON</button> <button id="logoutBtn" type="button">ログアウト</button></span></header>
 
 <div class="screen active" id="scr-facility">
   <h2>1. 施設を選ぶ</h2>
@@ -85,6 +90,7 @@
   <button class="btn" id="nextResident">次の利用者へ</button>
 </div>
 
+<div id="loading"><div class="box"><div class="spin"></div><div id="loadingText">読み込み中…</div></div></div>
 <canvas id="canvas" style="display:none"></canvas>
 <iframe name="gasFrame" style="display:none"></iframe>
 <form id="gasForm" method="post" target="gasFrame" style="display:none"></form>
@@ -292,8 +298,11 @@ window.addEventListener('message', function (ev) {
   var cb = gasCallback; gasCallback = null;
   if (cb) cb(ev.data.result || { ok: false, message: '応答がありませんでした' });
 });
+function showLoading(text) { document.getElementById('loadingText').textContent = text || '読み込み中…'; document.getElementById('loading').style.display = 'flex'; }
+function hideLoading() { document.getElementById('loading').style.display = 'none'; }
 function gasCall(params, cb) {
-  gasCallback = cb;
+  showLoading(params.action === 'login' ? 'ログイン中…' : '記録中…');
+  gasCallback = function (res) { hideLoading(); cb(res); };
   var form = document.getElementById('gasForm');
   form.action = GAS_URL;
   form.innerHTML = '';
@@ -304,7 +313,7 @@ function gasCall(params, cb) {
   });
   form.submit();
   setTimeout(function () {
-    if (gasCallback === cb) { gasCallback = null; cb({ ok: false, message: '通信がタイムアウトしました。もう一度お試しください' }); }
+    if (gasCallback) { gasCallback = null; hideLoading(); cb({ ok: false, message: '通信がタイムアウトしました。もう一度お試しください' }); }
   }, 30000);
 }
 var pin = '';
@@ -338,6 +347,14 @@ document.getElementById('pinLogin').onclick = function () {
     show('scr-room');
   });
 };
+document.getElementById('logoutBtn').onclick = function () {
+  qrToken = ''; pin = '';
+  try { sessionStorage.removeItem('diaper_qr_token'); } catch (e) {}
+  if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+  speak('ログアウトしました');
+  show('scr-facility');
+};
+document.addEventListener('dblclick', function (e) { e.preventDefault(); });
 document.getElementById('nextResident').onclick = function () { show('scr-room'); };
 </script>
 </body>
