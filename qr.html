@@ -41,6 +41,20 @@
   <div id="facilities"></div>
 </div>
 
+<div class="screen" id="scr-pin">
+  <h2 id="pinTitle">パスワード（PIN）</h2>
+  <div id="pinDots" style="text-align:center;font-size:28px;letter-spacing:8px;min-height:40px;"></div>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr);max-width:320px;margin:12px auto;">
+    <button class="room" data-key="1">1</button><button class="room" data-key="2">2</button><button class="room" data-key="3">3</button>
+    <button class="room" data-key="4">4</button><button class="room" data-key="5">5</button><button class="room" data-key="6">6</button>
+    <button class="room" data-key="7">7</button><button class="room" data-key="8">8</button><button class="room" data-key="9">9</button>
+    <button class="room" data-key="clr">消す</button><button class="room" data-key="0">0</button><button class="room" data-key="bs">⌫</button>
+  </div>
+  <button class="btn" id="pinLogin">ログイン</button>
+  <p class="small" id="pinMsg" style="text-align:center;color:#c62828;"></p>
+  <button class="btn sub" id="backFacility2">施設を選び直す</button>
+</div>
+
 <div class="screen" id="scr-room">
   <h2>2. 利用者を選ぶ</h2>
   <div class="grid" id="rooms"></div>
@@ -59,12 +73,21 @@
 <div class="screen" id="scr-confirm">
   <h2 id="confirmWho"></h2>
   <div id="confirmList"></div>
-  <p class="small">「記録へ進む」を押すと、いつもの画面に移ります。PINを入れて、確認画面で「この内容で記録する」を押してください。</p>
-  <button class="btn" id="recordBtn">記録へ進む</button>
+  <button class="btn" id="recordBtn">この内容で記録する</button>
+  <p class="small" id="recordMsg" style="text-align:center;color:#c62828;"></p>
   <button class="btn sub" id="backScan">スキャンに戻る</button>
 </div>
 
+<div class="screen" id="scr-done" style="text-align:center;padding-top:48px;">
+  <div style="font-size:64px;color:#2e7d5b;">✓</div>
+  <h2 id="doneTitle">記録しました</h2>
+  <div id="doneList" style="text-align:left;"></div>
+  <button class="btn" id="nextResident">次の利用者へ</button>
+</div>
+
 <canvas id="canvas" style="display:none"></canvas>
+<iframe name="gasFrame" style="display:none"></iframe>
+<form id="gasForm" method="post" target="gasFrame" style="display:none"></form>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 /* 商魂コード -> {jan, 表示名}（F002 22品目。QR中身は TK-＋商魂コード） */
@@ -126,7 +149,7 @@ var facEl = document.getElementById('facilities');
 FACILITIES.forEach(function (fac) {
   var b = document.createElement('button');
   b.className = 'btn'; b.textContent = fac.name;
-  b.onclick = function () { facilityId = fac.id; speak(fac.name); show('scr-room'); };
+  b.onclick = function () { facilityId = fac.id; speak(fac.name); openPin(fac.name); };
   facEl.appendChild(b);
 });
 document.getElementById('backFacility').onclick = function () { show('scr-facility'); };
@@ -240,14 +263,82 @@ document.getElementById('toConfirm').onclick = function () {
 };
 document.getElementById('backScan').onclick = function () { show('scr-scan'); startCamera(); };
 document.getElementById('recordBtn').onclick = function () {
-  var items = Object.keys(cart).map(function (code) { return PRODUCTS[code].jan + 'x' + cart[code]; }).join(',');
-  var fid = '';
-  try { fid = localStorage.getItem('diaper_facility') || ''; } catch (e) {}
-  fid = facilityId;
-  var url = './index.html?qr=' + encodeURIComponent(items) + '&qrres=' + residentNo + (fid ? '&f=' + fid : '');
-  speak('記録画面へ移ります');
-  location.href = url;
+  var btn = this; btn.disabled = true; btn.textContent = '記録中…';
+  document.getElementById('recordMsg').textContent = '';
+  var items = Object.keys(cart).map(function (code) { return { jan: PRODUCTS[code].jan, qty: cart[code] }; });
+  gasCall({ action: 'record', token: qrToken, residentNo: residentNo, items: JSON.stringify(items) }, function (res) {
+    btn.disabled = false; btn.textContent = 'この内容で記録する';
+    if (!res.ok) {
+      document.getElementById('recordMsg').textContent = res.message || '記録できませんでした';
+      if ((res.message || '').indexOf('ログイン') >= 0) openPin(facilityId === 'F001' ? 'サンプル施設（テスト）' : 'ケアハウス');
+      return;
+    }
+    var html = '';
+    (res.results || []).forEach(function (r) {
+      html += '<div class="row"><div class="name">' + r.productName + ' × ' + r.qty + '（残り ' + r.remaining + '）</div></div>';
+    });
+    document.getElementById('doneList').innerHTML = html;
+    document.getElementById('doneTitle').textContent = room + '号室さん 記録しました';
+    show('scr-done');
+    speak('記録しました。ありがとうございました');
+  });
 };
+var GAS_URL = 'https://script.google.com/macros/s/AKfycbxIhIG0OnU4BfMHu_AG1MkZK_Tz1osZPlbIuteo7x3dNbF9nK1qfJyCqDViWwWxhXL0Fg/exec';
+var qrToken = '';
+try { qrToken = sessionStorage.getItem('diaper_qr_token') || ''; } catch (e) {}
+var gasCallback = null;
+window.addEventListener('message', function (ev) {
+  if (!ev.data || ev.data.type !== 'diaper-qr') return;
+  var cb = gasCallback; gasCallback = null;
+  if (cb) cb(ev.data.result || { ok: false, message: '応答がありませんでした' });
+});
+function gasCall(params, cb) {
+  gasCallback = cb;
+  var form = document.getElementById('gasForm');
+  form.action = GAS_URL;
+  form.innerHTML = '';
+  Object.keys(params).forEach(function (k) {
+    var input = document.createElement('input');
+    input.type = 'hidden'; input.name = k; input.value = params[k];
+    form.appendChild(input);
+  });
+  form.submit();
+  setTimeout(function () {
+    if (gasCallback === cb) { gasCallback = null; cb({ ok: false, message: '通信がタイムアウトしました。もう一度お試しください' }); }
+  }, 30000);
+}
+var pin = '';
+function openPin(facName) {
+  pin = ''; renderPin();
+  document.getElementById('pinTitle').textContent = facName + ' パスワード（PIN）';
+  document.getElementById('pinMsg').textContent = '';
+  show('scr-pin');
+}
+function renderPin() {
+  document.getElementById('pinDots').textContent = pin ? '●'.repeat(pin.length) : '　';
+}
+document.querySelectorAll('#scr-pin [data-key]').forEach(function (b) {
+  b.onclick = function () {
+    var k = b.dataset.key;
+    if (k === 'clr') pin = '';
+    else if (k === 'bs') pin = pin.slice(0, -1);
+    else if (pin.length < 12) pin += k;
+    renderPin();
+  };
+});
+document.getElementById('backFacility2').onclick = function () { show('scr-facility'); };
+document.getElementById('pinLogin').onclick = function () {
+  var btn = this; btn.disabled = true; btn.textContent = 'ログイン中…';
+  gasCall({ action: 'login', facilityId: facilityId, password: pin }, function (res) {
+    btn.disabled = false; btn.textContent = 'ログイン';
+    if (!res.ok) { document.getElementById('pinMsg').textContent = res.message || 'ログインできませんでした'; pin = ''; renderPin(); return; }
+    qrToken = res.token;
+    try { sessionStorage.setItem('diaper_qr_token', qrToken); } catch (e) {}
+    speak('ログインしました。利用者を選んでください');
+    show('scr-room');
+  });
+};
+document.getElementById('nextResident').onclick = function () { show('scr-room'); };
 </script>
 </body>
 </html>
