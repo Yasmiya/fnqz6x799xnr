@@ -88,7 +88,11 @@ var PRODUCTS = {
  '00034951':{jan:'4971633714113',name:'紙パンツ用パッド 夜用 28枚入'}
 };
 /* F002 利用者番号 -> 部屋 */
-var ROOMS = [[1,301],[2,302],[3,303],[4,305],[5,306],[6,307],[7,308],[8,310],[9,311],[10,312],[11,313],[12,315],[13,316],[14,317],[15,318],[16,320],[17,321],[18,322],[19,323],[20,325],[21,326],[22,327],[23,367],[24,372]];
+var TEST_F001 = new URLSearchParams(location.search).get('f') === 'F001';
+var ROOMS = TEST_F001
+  ? [[1,101],[2,102],[3,103],[4,105],[5,106],[6,107],[7,108],[8,109],[9,110],[10,111],[11,112],[12,113],[13,114],[14,115],[15,116]]
+  : [[1,301],[2,302],[3,303],[4,305],[5,306],[6,307],[7,308],[8,310],[9,311],[10,312],[11,313],[12,315],[13,316],[14,317],[15,318],[16,320],[17,321],[18,322],[19,323],[20,325],[21,326],[22,327],[23,367],[24,372]];
+if (TEST_F001) document.querySelector('header span').textContent = 'QR記録（テスト F001）';
 var residentNo = null, room = null, cart = {}, lastSeen = {};
 var stream = null, scanning = false, voiceOn = true;
 
@@ -215,6 +219,7 @@ document.getElementById('recordBtn').onclick = function () {
   var items = Object.keys(cart).map(function (code) { return PRODUCTS[code].jan + 'x' + cart[code]; }).join(',');
   var fid = '';
   try { fid = localStorage.getItem('diaper_facility') || ''; } catch (e) {}
+  if (TEST_F001) fid = 'F001';
   var url = './index.html?qr=' + encodeURIComponent(items) + '&qrres=' + residentNo + (fid ? '&f=' + fid : '');
   speak('記録画面へ移ります');
   location.href = url;
