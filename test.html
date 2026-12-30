@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<!-- qr v1 棚QRスキャン入口（写真版とは別入口。記録・在庫・履歴は同じスプレッドシート共用） -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="QR記録">
+<title>QR記録（テスト）</title>
+<style>
+  body { margin:0; font-family:-apple-system,"Hiragino Sans",sans-serif; background:#f4f6f8; color:#222; }
+  header { padding:12px 16px; background:#2e7d5b; color:#fff; font-weight:bold; font-size:18px; display:flex; justify-content:space-between; align-items:center;}
+  header button { background:rgba(255,255,255,.2); color:#fff; border:0; border-radius:8px; padding:6px 10px; font-size:13px; }
+  .screen { display:none; padding:16px; }
+  .screen.active { display:block; }
+  h2 { font-size:17px; margin:4px 0 12px; }
+  .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .room { padding:18px 0; font-size:17px; font-weight:bold; background:#fff; border:2px solid #2e7d5b; color:#2e7d5b; border-radius:12px; }
+  .room:active { background:#e6f2ec; }
+  #stage { position:relative; background:#000; height:24vh; border-radius:12px; overflow:hidden; }
+  video { width:100%; height:100%; object-fit:cover; display:block; }
+  #frame { position:absolute; inset:10% 22%; border:6px solid rgba(255,255,255,.95); box-shadow:0 0 0 2px rgba(0,0,0,.35); border-radius:12px; pointer-events:none; }
+  #who { font-size:20px; font-weight:bold; margin:0 0 10px; }
+  #status { padding:6px 2px; font-size:14px; color:#444; min-height:20px; }
+  .btn { display:block; width:100%; margin:12px 0; padding:16px; font-size:17px; font-weight:bold;
+         background:#2e7d5b; color:#fff; border:0; border-radius:12px; }
+  .btn.sub { background:#fff; color:#2e7d5b; border:2px solid #2e7d5b; }
+  .btn:disabled { opacity:.4; }
+  .row { display:flex; align-items:center; gap:10px; background:#fff; border-radius:10px; padding:8px 12px; margin:6px 0; }
+  .row .name { flex:1; word-break:break-all; font-size:15px; }
+  .qty button { width:36px; height:36px; font-size:20px; border-radius:8px; border:1px solid #ccc; background:#fff; }
+  .qty span { display:inline-block; width:32px; text-align:center; font-size:18px; font-weight:bold; }
+  .small { font-size:13px; color:#666; }
+</style>
+</head>
+<body>
+<header><span>QR記録</span><button id="voiceBtn">音声: ON</button></header>
+
+<div class="screen active" id="scr-facility">
+  <h2>1. 施設を選ぶ</h2>
+  <div id="facilities"></div>
+</div>
+
+<div class="screen" id="scr-pin">
+  <h2 id="pinTitle">パスワード（PIN）</h2>
+  <div id="pinDots" style="text-align:center;font-size:28px;letter-spacing:8px;min-height:40px;"></div>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr);max-width:320px;margin:12px auto;">
+    <button class="room" data-key="1">1</button><button class="room" data-key="2">2</button><button class="room" data-key="3">3</button>
+    <button class="room" data-key="4">4</button><button class="room" data-key="5">5</button><button class="room" data-key="6">6</button>
+    <button class="room" data-key="7">7</button><button class="room" data-key="8">8</button><button class="room" data-key="9">9</button>
+    <button class="room" data-key="clr">消す</button><button class="room" data-key="0">0</button><button class="room" data-key="bs">⌫</button>
+  </div>
+  <button class="btn" id="pinLogin">ログイン</button>
+  <p class="small" id="pinMsg" style="text-align:center;color:#c62828;"></p>
+  <button class="btn sub" id="backFacility2">施設を選び直す</button>
+</div>
+
+<div class="screen" id="scr-room">
+  <h2>2. 利用者を選ぶ</h2>
+  <div class="grid" id="rooms"></div>
+  <button class="btn sub" id="backFacility">施設を選び直す</button>
+</div>
+
+<div class="screen" id="scr-scan">
+  <p id="who"></p>
+  <div id="stage"><video id="video" playsinline muted></video><div id="frame"></div></div>
+  <div id="status">棚のQRコードをかざしてください。</div>
+  <div id="cart"></div>
+  <button class="btn" id="toConfirm" disabled>完了（確認へ）</button>
+  <button class="btn sub" id="backRoom">利用者を選び直す</button>
+</div>
+
+<div class="screen" id="scr-confirm">
+  <h2 id="confirmWho"></h2>
+  <div id="confirmList"></div>
+  <button class="btn" id="recordBtn">この内容で記録する</button>
+  <p class="small" id="recordMsg" style="text-align:center;color:#c62828;"></p>
+  <button class="btn sub" id="backScan">スキャンに戻る</button>
+</div>
+
+<div class="screen" id="scr-done" style="text-align:center;padding-top:48px;">
+  <div style="font-size:64px;color:#2e7d5b;">✓</div>
+  <h2 id="doneTitle">記録しました</h2>
+  <div id="doneList" style="text-align:left;"></div>
+  <button class="btn" id="nextResident">次の利用者へ</button>
+</div>
+
+<canvas id="canvas" style="display:none"></canvas>
+<iframe name="gasFrame" style="display:none"></iframe>
+<form id="gasForm" method="post" target="gasFrame" style="display:none"></form>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+/* 商魂コード -> {jan, 表示名}（F002 22品目。QR中身は TK-＋商魂コード） */
+var PRODUCTS = {
+ '00034363':{jan:'4971633711006',name:'ワイドパッド 30枚入'},
+ '00035521':{jan:'4971633711105',name:'ビッグパッド 夜用 30枚入'},
+ '00031445':{jan:'4971633715516',name:'伸縮テープ M 22枚入'},
+ '00031444':{jan:'4971633715493',name:'伸縮テープ S 24枚入'},
+ '00031446':{jan:'4971633715530',name:'伸縮テープ L 19枚入'},
+ '00035601':{jan:'4971633714472',name:'Hi-premium1100 26枚入'},
+ '00035715':{jan:'4971633715196',name:'Hi-premium1500 22枚入'},
+ '00035753':{jan:'4971633714502',name:'Hi-premium2000 20枚入'},
+ '00035563':{jan:'4971633715110',name:'スーパーワイドパッド 30枚'},
+ '00824144':{jan:'4589506154432',name:'おしりふき 70枚入'},
+ '00825830':{jan:'4531331802101',name:'TENA 流せるシート 72枚入'},
+ '00030003':{jan:'4971633714328',name:'パンツ ボクサー L 18枚入'},
+ '00030001':{jan:'4971633714267',name:'パンツ ボクサー S 22枚入'},
+ '00030002':{jan:'4971633714298',name:'パンツ ボクサー M 20枚入'},
+ '00030004':{jan:'4971633714830',name:'パンツ ボクサー XL 16枚入'},
+ '00034884':{jan:'4971633715738',name:'尿とりパッドプラス 60枚入'},
+ '00032223':{jan:'4971633716070',name:'両面吸収パッド 30枚入'},
+ '00034012':{jan:'4971633713284',name:'パンツスーパー M 20枚入'},
+ '00034013':{jan:'4971633713291',name:'パンツスーパー L 18枚入'},
+ '00034014':{jan:'4971633713307',name:'パンツスーパー LL 16枚入'},
+ '00034941':{jan:'4971633714946',name:'紙パンツ用パッド スリム 42枚入'},
+ '00034951':{jan:'4971633714113',name:'紙パンツ用パッド 夜用 28枚入'}
+};
+/* F002 利用者番号 -> 部屋 */
+var TEST_F001 = true; // テスト入口専用（F001のみ）
+var ROOMS = TEST_F001
+  ? [[1,101],[2,102],[3,103],[4,105],[5,106],[6,107],[7,108],[8,109],[9,110],[10,111],[11,112],[12,113],[13,114],[14,115],[15,116]]
+  : [[1,301],[2,302],[3,303],[4,305],[5,306],[6,307],[7,308],[8,310],[9,311],[10,312],[11,313],[12,315],[13,316],[14,317],[15,318],[16,320],[17,321],[18,322],[19,323],[20,325],[21,326],[22,327],[23,367],[24,372]];
+if (TEST_F001) document.querySelector('header span').textContent = 'QR記録（テスト F001）';
+var residentNo = null, room = null, cart = {}, lastSeen = {};
+var facilityId = TEST_F001 ? 'F001' : 'F002';
+var FACILITIES = TEST_F001
+  ? [{ id: 'F001', name: 'サンプル施設（テスト）' }]
+  : [{ id: 'F002', name: 'ケアハウス' }];
+var stream = null, scanning = false, voiceOn = true;
+
+function speak(text) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  var u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ja-JP'; u.rate = 1.05;
+  speechSynthesis.speak(u);
+}
+document.getElementById('voiceBtn').onclick = function () {
+  voiceOn = !voiceOn;
+  this.textContent = '音声: ' + (voiceOn ? 'ON' : 'OFF');
+  if (voiceOn) speak('音声案内をオンにしました');
+};
+function show(id) {
+  document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+  document.getElementById(id).classList.add('active');
+  window.scrollTo(0, 0);
+}
+var facEl = document.getElementById('facilities');
+FACILITIES.forEach(function (fac) {
+  var b = document.createElement('button');
+  b.className = 'btn'; b.textContent = fac.name;
+  b.onclick = function () { facilityId = fac.id; speak(fac.name); openPin(fac.name); };
+  facEl.appendChild(b);
+});
+document.getElementById('backFacility').onclick = function () { show('scr-facility'); };
+var roomsEl = document.getElementById('rooms');
+ROOMS.forEach(function (pair) {
+  var b = document.createElement('button');
+  b.className = 'room'; b.textContent = pair[1];
+  b.onclick = function () { selectRoom(pair[0], pair[1]); };
+  roomsEl.appendChild(b);
+});
+function selectRoom(no, r) {
+  residentNo = no; room = r; cart = {}; lastSeen = {};
+  document.getElementById('who').textContent = r + '号室さんのお買い物';
+  renderCart(); show('scr-scan');
+  speak(r + '号室さんのお買い物です。QRコードをかざしてください');
+  startCamera();
+}
+var video = document.getElementById('video');
+var canvas = document.getElementById('canvas');
+var ctx = canvas.getContext('2d', { willReadFrequently: true });
+function startCamera() {
+  if (stream) { scanning = true; tick(); return; }
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+    .then(function (s) { stream = s; video.srcObject = s; video.play(); scanning = true; tick(); })
+    .catch(function (err) { document.getElementById('status').textContent = 'カメラ起動に失敗しました。Safariで開き直してください（' + err.name + '）'; });
+}
+function stopCamera() {
+  scanning = false;
+  if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+}
+function beep() {
+  try {
+    var ac = beep.ac || (beep.ac = new (window.AudioContext || window.webkitAudioContext)());
+    var o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 1568; o.connect(g); g.connect(ac.destination);
+    g.gain.setValueAtTime(0.12, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.12);
+    o.start(); o.stop(ac.currentTime + 0.12);
+  } catch (e) {}
+  if (navigator.vibrate) navigator.vibrate(60);
+}
+function onCode(raw) {
+  if (raw.indexOf('TK-') !== 0) return; // 棚QR以外は無視
+  var code = raw.slice(3).trim();
+  var p = PRODUCTS[code];
+  var now = Date.now();
+  var seen = lastSeen[code] || 0;
+  lastSeen[code] = now;
+  if (now - seen < 2500) return; // かざしっぱなし再読取防止
+  if (!p) {
+    document.getElementById('status').textContent = '登録のないQRです（' + code + '）';
+    speak('登録のないQRです');
+    return;
+  }
+  cart[code] = (cart[code] || 0) + 1;
+  beep(); renderCart();
+  document.getElementById('status').textContent = p.name + ' を読み取りました（' + cart[code] + '個）';
+  speak(p.name + '、' + cart[code] + '個');
+}
+function tick() {
+  if (!scanning) return;
+  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    var vw = video.videoWidth, vh = video.videoHeight;
+    // 白枠（inset 10% 22%）の内側だけを読む。object-fit:cover の切り取りを逆算する
+    var stage = document.getElementById('stage');
+    var sw = stage.clientWidth, sh = stage.clientHeight;
+    var scale = Math.max(sw / vw, sh / vh);
+    var offX = (sw - vw * scale) / 2, offY = (sh - vh * scale) / 2;
+    var fx = sw * 0.22, fy = sh * 0.10, fw = sw * 0.56, fh = sh * 0.80;
+    var sx = Math.max(0, (fx - offX) / scale), sy = Math.max(0, (fy - offY) / scale);
+    var cw = Math.min(vw - sx, fw / scale), ch = Math.min(vh - sy, fh / scale);
+    canvas.width = Math.floor(cw); canvas.height = Math.floor(ch);
+    ctx.drawImage(video, sx, sy, cw, ch, 0, 0, canvas.width, canvas.height);
+    var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    var res = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    if (res && res.data) onCode(res.data);
+  }
+  requestAnimationFrame(tick);
+}
+function renderCart() {
+  var codes = Object.keys(cart), html = '';
+  if (!codes.length) html = '<p class="small">まだ読み取っていません。</p>';
+  codes.forEach(function (code) {
+    html += '<div class="row"><div class="name">' + PRODUCTS[code].name + '</div>' +
+      '<div class="qty"><button data-act="dec" data-code="' + code + '">−</button>' +
+      '<span>' + cart[code] + '</span>' +
+      '<button data-act="inc" data-code="' + code + '">＋</button></div></div>';
+  });
+  document.getElementById('cart').innerHTML = html;
+  document.getElementById('toConfirm').disabled = !codes.length;
+}
+document.getElementById('cart').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  var code = b.dataset.code;
+  if (b.dataset.act === 'inc') cart[code]++;
+  if (b.dataset.act === 'dec') { cart[code]--; if (cart[code] <= 0) delete cart[code]; }
+  renderCart();
+});
+document.getElementById('backRoom').onclick = function () { stopCamera(); show('scr-room'); };
+document.getElementById('toConfirm').onclick = function () {
+  stopCamera();
+  document.getElementById('confirmWho').textContent = room + '号室さんの確認';
+  var total = 0, html = '';
+  Object.keys(cart).forEach(function (code) {
+    total += cart[code];
+    html += '<div class="row"><div class="name">' + PRODUCTS[code].name + '</div><div class="qty"><span>' + cart[code] + '</span></div></div>';
+  });
+  document.getElementById('confirmList').innerHTML = html;
+  show('scr-confirm');
+  speak(room + '号室さん、合計' + total + '点です。よければ記録へ進むを押してください');
+};
+document.getElementById('backScan').onclick = function () { show('scr-scan'); startCamera(); };
+document.getElementById('recordBtn').onclick = function () {
+  var btn = this; btn.disabled = true; btn.textContent = '記録中…';
+  document.getElementById('recordMsg').textContent = '';
+  var items = Object.keys(cart).map(function (code) { return { jan: PRODUCTS[code].jan, qty: cart[code] }; });
+  gasCall({ action: 'record', token: qrToken, residentNo: residentNo, items: JSON.stringify(items) }, function (res) {
+    btn.disabled = false; btn.textContent = 'この内容で記録する';
+    if (!res.ok) {
+      document.getElementById('recordMsg').textContent = res.message || '記録できませんでした';
+      if ((res.message || '').indexOf('ログイン') >= 0) openPin(facilityId === 'F001' ? 'サンプル施設（テスト）' : 'ケアハウス');
+      return;
+    }
+    var html = '';
+    (res.results || []).forEach(function (r) {
+      html += '<div class="row"><div class="name">' + r.productName + ' × ' + r.qty + '（残り ' + r.remaining + '）</div></div>';
+    });
+    document.getElementById('doneList').innerHTML = html;
+    document.getElementById('doneTitle').textContent = room + '号室さん 記録しました';
+    show('scr-done');
+    speak('記録しました。ありがとうございました');
+  });
+};
+var GAS_URL = 'https://script.google.com/macros/s/AKfycbxIhIG0OnU4BfMHu_AG1MkZK_Tz1osZPlbIuteo7x3dNbF9nK1qfJyCqDViWwWxhXL0Fg/exec';
+var qrToken = '';
+try { qrToken = sessionStorage.getItem('diaper_qr_token') || ''; } catch (e) {}
+var gasCallback = null;
+window.addEventListener('message', function (ev) {
+  if (!ev.data || ev.data.type !== 'diaper-qr') return;
+  var cb = gasCallback; gasCallback = null;
+  if (cb) cb(ev.data.result || { ok: false, message: '応答がありませんでした' });
+});
+function gasCall(params, cb) {
+  gasCallback = cb;
+  var form = document.getElementById('gasForm');
+  form.action = GAS_URL;
+  form.innerHTML = '';
+  Object.keys(params).forEach(function (k) {
+    var input = document.createElement('input');
+    input.type = 'hidden'; input.name = k; input.value = params[k];
+    form.appendChild(input);
+  });
+  form.submit();
+  setTimeout(function () {
+    if (gasCallback === cb) { gasCallback = null; cb({ ok: false, message: '通信がタイムアウトしました。もう一度お試しください' }); }
+  }, 30000);
+}
+var pin = '';
+function openPin(facName) {
+  pin = ''; renderPin();
+  document.getElementById('pinTitle').textContent = facName + ' パスワード（PIN）';
+  document.getElementById('pinMsg').textContent = '';
+  show('scr-pin');
+}
+function renderPin() {
+  document.getElementById('pinDots').textContent = pin ? '●'.repeat(pin.length) : '　';
+}
+document.querySelectorAll('#scr-pin [data-key]').forEach(function (b) {
+  b.onclick = function () {
+    var k = b.dataset.key;
+    if (k === 'clr') pin = '';
+    else if (k === 'bs') pin = pin.slice(0, -1);
+    else if (pin.length < 12) pin += k;
+    renderPin();
+  };
+});
+document.getElementById('backFacility2').onclick = function () { show('scr-facility'); };
+document.getElementById('pinLogin').onclick = function () {
+  var btn = this; btn.disabled = true; btn.textContent = 'ログイン中…';
+  gasCall({ action: 'login', facilityId: facilityId, password: pin, entrance: 'test' }, function (res) {
+    btn.disabled = false; btn.textContent = 'ログイン';
+    if (!res.ok) { document.getElementById('pinMsg').textContent = res.message || 'ログインできませんでした'; pin = ''; renderPin(); return; }
+    qrToken = res.token;
+    try { sessionStorage.setItem('diaper_qr_token', qrToken); } catch (e) {}
+    speak('ログインしました。利用者を選んでください');
+    show('scr-room');
+  });
+};
+document.getElementById('nextResident').onclick = function () { show('scr-room'); };
+</script>
+</body>
+</html>
