@@ -175,7 +175,7 @@ var stream = null, scanning = false, voiceOn = true;
 function speak(text) {
   if (!voiceOn || !window.speechSynthesis) return;
   speechSynthesis.cancel();
-  var u = new SpeechSynthesisUtterance(text);
+  var u = new SpeechSynthesisUtterance(String(text).replace(/枚入/g, '枚いり').replace(/入荷/g, 'にゅうか'));
   u.lang = 'ja-JP'; u.rate = 1.05;
   speechSynthesis.speak(u);
 }
