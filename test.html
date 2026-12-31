@@ -36,6 +36,20 @@
   #loading .box { background:#fff; border-radius:16px; padding:28px 36px; text-align:center; font-size:17px; font-weight:700; }
   #loading .spin { width:40px; height:40px; margin:0 auto 14px; border:5px solid #cfe3d8; border-top-color:#2e7d5b; border-radius:50%; animation:spin 0.8s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
+#scr-pin .room { padding:12px 0; font-size:22px; }
+  #scr-pin h2 { margin:10px 0 4px; font-size:19px; }
+  #pinDots { font-size:22px !important; min-height:30px !important; }
+  header { flex-wrap:nowrap; }
+  header span:first-child { white-space:nowrap; }
+#doneBtn, #recordBtn, #pinLogin { position:sticky; bottom:12px; z-index:5; box-shadow:0 4px 14px rgba(0,0,0,.18); }
+#scr-room .room { padding:14px 0; font-size:20px; }
+  #scr-room .grid { gap:8px; }
+  #scr-room h2 { margin:10px 0 8px; }
+#tabs { position:fixed; left:0; right:0; bottom:0; display:none; background:#fff; border-top:1px solid #d8e2dc; z-index:20; }
+  #tabs button { flex:1; padding:14px 0 calc(14px + env(safe-area-inset-bottom)); background:none; border:none; font-size:16px; font-weight:700; color:#6b7a71; }
+  #tabs button.active { color:#2e7d5b; }
+  body { padding-bottom:76px; }
+  .low { color:#c62828; font-weight:700; }
 </style>
 </head>
 <body>
@@ -91,6 +105,23 @@
 </div>
 
 <div id="loading"><div class="box"><div class="spin"></div><div id="loadingText">読み込み中…</div></div></div>
+<div class="screen" id="scr-stock">
+  <h2>在庫</h2>
+  <div id="stockList"></div>
+</div>
+
+<div class="screen" id="scr-history">
+  <h2>履歴</h2>
+  <button class="btn sub" id="cancelBtn">直前の記録を取り消す</button>
+  <div id="historyList"></div>
+</div>
+
+<nav id="tabs">
+  <button data-tab="record" class="active">記録</button>
+  <button data-tab="stock">在庫</button>
+  <button data-tab="history">履歴</button>
+</nav>
+
 <canvas id="canvas" style="display:none"></canvas>
 <iframe name="gasFrame" style="display:none"></iframe>
 <form id="gasForm" method="post" target="gasFrame" style="display:none"></form>
@@ -155,7 +186,7 @@ var facEl = document.getElementById('facilities');
 FACILITIES.forEach(function (fac) {
   var b = document.createElement('button');
   b.className = 'btn'; b.textContent = fac.name;
-  b.onclick = function () { facilityId = fac.id; speak(fac.name); openPin(fac.name); };
+  b.onclick = function () { facilityId = fac.id; openPin(fac.name); speak(fac.name + '。パスワードを入力してください'); };
   facEl.appendChild(b);
 });
 document.getElementById('backFacility').onclick = function () { show('scr-facility'); };
@@ -169,6 +200,7 @@ ROOMS.forEach(function (pair) {
 function selectRoom(no, r) {
   residentNo = no; room = r; cart = {}; lastSeen = {};
   document.getElementById('who').textContent = r + '号室さんのお買い物';
+  document.getElementById('status').textContent = '棚のQRコードをかざしてください。';
   renderCart(); show('scr-scan');
   speak(r + '号室さんのお買い物です。QRコードをかざしてください');
   startCamera();
@@ -189,6 +221,7 @@ function stopCamera() {
 function beep() {
   try {
     var ac = beep.ac || (beep.ac = new (window.AudioContext || window.webkitAudioContext)());
+    if (ac.state === 'suspended') ac.resume();
     var o = ac.createOscillator(), g = ac.createGain();
     o.frequency.value = 1568; o.connect(g); g.connect(ac.destination);
     g.gain.setValueAtTime(0.12, ac.currentTime);
@@ -250,8 +283,8 @@ function renderCart() {
 document.getElementById('cart').addEventListener('click', function (e) {
   var b = e.target.closest('button'); if (!b) return;
   var code = b.dataset.code;
-  if (b.dataset.act === 'inc') cart[code]++;
-  if (b.dataset.act === 'dec') { cart[code]--; if (cart[code] <= 0) delete cart[code]; }
+  if (b.dataset.act === 'inc') { cart[code]++; speak(PRODUCTS[code].name + '、' + cart[code] + '個'); }
+  if (b.dataset.act === 'dec') { cart[code]--; if (cart[code] <= 0) { delete cart[code]; speak(PRODUCTS[code].name + '、取り消し'); } else speak(PRODUCTS[code].name + '、' + cart[code] + '個'); }
   renderCart();
 });
 document.getElementById('backRoom').onclick = function () { stopCamera(); show('scr-room'); };
@@ -301,7 +334,7 @@ window.addEventListener('message', function (ev) {
 function showLoading(text) { document.getElementById('loadingText').textContent = text || '読み込み中…'; document.getElementById('loading').style.display = 'flex'; }
 function hideLoading() { document.getElementById('loading').style.display = 'none'; }
 function gasCall(params, cb) {
-  showLoading(params.action === 'login' ? 'ログイン中…' : '記録中…');
+  showLoading(params.action === 'login' ? 'ログイン中…' : params.action === 'record' ? '記録中…' : '読み込み中…');
   gasCallback = function (res) { hideLoading(); cb(res); };
   var form = document.getElementById('gasForm');
   form.action = GAS_URL;
@@ -343,6 +376,7 @@ document.getElementById('pinLogin').onclick = function () {
     if (!res.ok) { document.getElementById('pinMsg').textContent = res.message || 'ログインできませんでした'; pin = ''; renderPin(); return; }
     qrToken = res.token;
     try { sessionStorage.setItem('diaper_qr_token', qrToken); } catch (e) {}
+    document.getElementById('tabs').style.display = 'flex';
     speak('ログインしました。利用者を選んでください');
     show('scr-room');
   });
@@ -351,10 +385,44 @@ document.getElementById('logoutBtn').onclick = function () {
   qrToken = ''; pin = '';
   try { sessionStorage.removeItem('diaper_qr_token'); } catch (e) {}
   if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+  document.getElementById('tabs').style.display = 'none';
   speak('ログアウトしました');
   show('scr-facility');
 };
+document.addEventListener('touchstart', function unlockAudio() { try { var ac = beep.ac || (beep.ac = new (window.AudioContext || window.webkitAudioContext)()); if (ac.state === 'suspended') ac.resume(); } catch (e) {} }, { once: true });
 document.addEventListener('dblclick', function (e) { e.preventDefault(); });
+document.querySelectorAll('#tabs button').forEach(function (b) {
+  b.onclick = function () {
+    document.querySelectorAll('#tabs button').forEach(function (x) { x.classList.remove('active'); });
+    b.classList.add('active');
+    if (b.dataset.tab === 'record') { show('scr-room'); }
+    if (b.dataset.tab === 'stock') {
+      show('scr-stock');
+      gasCall({ action: 'stock', token: qrToken }, function (res) {
+        if (!res.ok) { document.getElementById('stockList').textContent = res.message || '読み込めませんでした'; return; }
+        document.getElementById('stockList').innerHTML = res.stock.map(function (it) {
+          return '<div class="row"><div class="name">' + it.name + '</div><div class="qty"><span class="' + (it.low ? 'low' : '') + '">' + it.stock + '</span></div></div>';
+        }).join('');
+      });
+    }
+    if (b.dataset.tab === 'history') { show('scr-history'); loadHistory(); }
+  };
+});
+function loadHistory() {
+  gasCall({ action: 'history', token: qrToken }, function (res) {
+    if (!res.ok) { document.getElementById('historyList').textContent = res.message || '読み込めませんでした'; return; }
+    document.getElementById('historyList').innerHTML = res.history.map(function (h) {
+      return '<div class="row"><div class="name">' + h.time + ' ' + h.productName + '<br><span class="small">' + h.type + (h.residentNo ? ' 利用者' + h.residentNo : '') + (h.note ? ' ' + h.note : '') + '</span></div><div class="qty"><span>' + h.qty + '</span></div></div>';
+    }).join('') || '<p class="small">履歴はありません</p>';
+  });
+}
+document.getElementById('cancelBtn').onclick = function () {
+  if (!confirm('直前の記録を取り消しますか？')) return;
+  gasCall({ action: 'cancel', token: qrToken }, function (res) {
+    alert(res.ok ? '取り消しました' : (res.message || '取り消せませんでした'));
+    if (res.ok) loadHistory();
+  });
+};
 document.getElementById('nextResident').onclick = function () { show('scr-room'); };
 </script>
 </body>
