@@ -187,9 +187,6 @@ function show(id) {
   var tabs = document.getElementById('tabs');
   if (tabs && qrToken) tabs.style.display = ['scr-room','scr-stock','scr-history','scr-done'].indexOf(id) >= 0 ? 'flex' : 'none';
   window.scrollTo(0, 0);
-});
-  document.getElementById(id).classList.add('active');
-  window.scrollTo(0, 0);
 }
 var facEl = document.getElementById('facilities');
 FACILITIES.forEach(function (fac) {
