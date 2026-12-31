@@ -46,8 +46,10 @@
   #scr-room .grid { gap:8px; }
   #scr-room h2 { margin:10px 0 8px; }
 #tabs { position:sticky; top:0; display:none; background:#fff; border-bottom:1px solid #d8e2dc; z-index:20; margin:0 -14px; }
-  #tabs button { flex:1; padding:13px 0; background:none; border:none; font-size:16px; font-weight:700; color:#6b7a71; }
-  #tabs button.active { color:#2e7d5b; }
+  #tabs { gap:8px; padding:10px 14px; }
+  #tabs button { flex:1; padding:12px 0; background:#eef4f0; border:2px solid #2e7d5b; border-radius:12px; font-size:16px; font-weight:700; color:#2e7d5b; }
+  #tabs button:active { transform:scale(.97); }
+  #tabs button.active { background:#2e7d5b; color:#fff; }
   
   .low { color:#c62828; font-weight:700; }
 #scr-pin .room { padding:10px 0; }
@@ -417,9 +419,17 @@ document.querySelectorAll('#tabs button').forEach(function (b) {
 function loadHistory() {
   gasCall({ action: 'history', token: qrToken }, function (res) {
     if (!res.ok) { document.getElementById('historyList').textContent = res.message || '読み込めませんでした'; return; }
-    document.getElementById('historyList').innerHTML = res.history.map(function (h) {
-      return '<div class="row"><div class="name">' + h.time + ' ' + h.productName + '<br><span class="small">' + h.type + (h.residentNo ? ' 利用者' + h.residentNo : '') + (h.note ? ' ' + h.note : '') + '</span></div><div class="qty"><span>' + h.qty + '</span></div></div>';
-    }).join('') || '<p class="small">履歴はありません</p>';
+    var roomOf = {}; ROOMS.forEach(function (p) { roomOf[p[0]] = p[1]; });
+    var html = '', lastKey = null;
+    res.history.forEach(function (h) {
+      var key = h.note && h.note.indexOf('QR:') === 0 ? h.note : (h.time + '|' + h.residentNo + '|' + h.type);
+      if (key !== lastKey) {
+        html += '<div style="margin:16px 2px 6px;font-weight:700;">' + h.time + (h.residentNo ? ' ' + (roomOf[h.residentNo] || h.residentNo) + '号室さん' : '') + ' ' + h.type + '</div>';
+        lastKey = key;
+      }
+      html += '<div class="row"><div class="name">' + h.productName + '</div><div class="qty"><span>' + h.qty + '</span></div></div>';
+    });
+    document.getElementById('historyList').innerHTML = html || '<p class="small">履歴はありません</p>';
   });
 }
 document.getElementById('cancelBtn').onclick = function () {
