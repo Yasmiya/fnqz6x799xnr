@@ -231,10 +231,10 @@ function beep() {
     var ac = beep.ac || (beep.ac = new (window.AudioContext || window.webkitAudioContext)());
     if (ac.state === 'suspended') ac.resume();
     var o = ac.createOscillator(), g = ac.createGain();
-    o.frequency.value = 1568; o.connect(g); g.connect(ac.destination);
-    g.gain.setValueAtTime(0.12, ac.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.12);
-    o.start(); o.stop(ac.currentTime + 0.12);
+    o.type = 'sine'; o.frequency.value = 2093; o.connect(g); g.connect(ac.destination);
+    g.gain.setValueAtTime(0.3, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.18);
+    o.start(); o.stop(ac.currentTime + 0.18);
   } catch (e) {}
   if (navigator.vibrate) navigator.vibrate(60);
 }
@@ -397,7 +397,8 @@ document.getElementById('logoutBtn').onclick = function () {
   speak('ログアウトしました');
   show('scr-facility');
 };
-document.addEventListener('touchstart', function unlockAudio() { try { var ac = beep.ac || (beep.ac = new (window.AudioContext || window.webkitAudioContext)()); if (ac.state === 'suspended') ac.resume(); } catch (e) {} }, { once: true });
+document.addEventListener('touchstart', function unlockAudio() { try { var ac = beep.ac || (beep.ac = new (window.AudioContext || window.webkitAudioContext)()); if (ac.state === 'suspended') ac.resume(); } catch (e) {} });
+document.addEventListener('click', function () { try { if (beep.ac && beep.ac.state === 'suspended') beep.ac.resume(); } catch (e) {} });
 document.addEventListener('dblclick', function (e) { e.preventDefault(); });
 document.querySelectorAll('#tabs button').forEach(function (b) {
   b.onclick = function () {
